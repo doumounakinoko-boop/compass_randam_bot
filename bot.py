@@ -115,7 +115,6 @@ HEROES = [
     "オクトバリ・ニャル・タココ",
 ]
 
-# URカード一覧（ページからは動的要素のため全件取得できなかったため、代表的なURを初期収録・追記可能）
 UR_CARDS = [
     "究極系ノーガード戦法",
     "ぶじゅつかの超速加速",
@@ -367,6 +366,7 @@ def build_compass_embed(display_name: str) -> discord.Embed | None:
 class CompassBot(discord.Client):
     def __init__(self):
         intents = discord.Intents.default()
+        intents.message_content = True  # テキストコマンド「/dice」の読み取りに必要
         super().__init__(intents=intents)
         self.tree = app_commands.CommandTree(self)
 
@@ -382,11 +382,34 @@ async def on_ready():
     print(f"ログイン完了: {client.user}")
 
 
+@client.event
+async def on_message(message: discord.Message):
+    """テキストコマンド「/dice」で抽選し、元のコマンドメッセージを削除する"""
+    if message.author.bot:
+        return
+
+    if message.content.strip() == "/dice":
+        # サーバー内のチャンネルであれば元の「/dice」メッセージを削除（DMでは削除不可のためスキップ）
+        if message.guild is not None:
+            try:
+                await message.delete()
+            except (discord.Forbidden, discord.NotFound):
+                pass
+
+        embed = build_compass_embed(message.author.display_name)
+        if embed is None:
+            await message.channel.send("⚠️ 抽選用URカードが4枚未満のためデッキを組めません。")
+            return
+
+        await message.channel.send(embed=embed)
+
+
 @client.tree.command(
-    name="compass",
+    name="dice",
     description="#コンパスのヒーローとURデッキ4枚をランダム抽選します（自分にだけ表示）",
 )
-async def compass_slash(interaction: discord.Interaction):
+async def dice_slash(interaction: discord.Interaction):
+    """スラッシュコマンド「/dice」で抽選する（本人のみ表示）"""
     embed = build_compass_embed(interaction.user.display_name)
     if embed is None:
         await interaction.response.send_message(
@@ -400,7 +423,7 @@ async def compass_slash(interaction: discord.Interaction):
 
 @client.tree.context_menu(name="コンパス抽選")
 async def compass_user_app(interaction: discord.Interaction, user: discord.User):
-    """ユーザーメニュー（アプリ）から実行できる抽選コマンド"""
+    """ユーザーメニュー（アプリ）から実行できる抽選コマンド（本人のみ表示）"""
     embed = build_compass_embed(interaction.user.display_name)
     if embed is None:
         await interaction.response.send_message(
