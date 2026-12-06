@@ -371,8 +371,10 @@ def build_compass_embed(display_name: str) -> discord.Embed | None:
     return embed
 
 
-def has_excluded_role(member: discord.Member) -> bool:
-    """除外対象ロール（「サブ垢」）が付与されているか判定する"""
+def has_excluded_role(member: discord.abc.User) -> bool:
+    """対象ユーザーに「サブ垢」ロールが付与されているか判定する"""
+    if not isinstance(member, discord.Member):
+        return False
     return any(role.name == EXCLUDED_ROLE_NAME for role in member.roles)
 
 
@@ -395,6 +397,10 @@ class TeamSessionState:
         self.slot_picks: dict[int, dict[int, str]] = {
             i: {} for i in range(len(loadouts))
         }
+
+    def can_access(self, user: discord.abc.User) -> bool:
+        """該当チームのメンバー本人、または「サブ垢」ロール所持者であればTrue"""
+        return user.id in self.allowed_ids or has_excluded_role(user)
 
     def pick_slot(self, slot_index: int, user: discord.abc.User) -> None:
         """
@@ -430,7 +436,7 @@ class TeamSessionState:
             title=f"{self.team_label} 候補キャラ＆URデッキ（自チーム専用）",
             description=(
                 "チームメンバーと相談して、下の **「枠〇を使う」** ボタンで使う枠を選んでください！\n"
-                "（自由選択：誰でもどの枠でも押せます／「選択解除」で取り消し可能）"
+                f"（自由選択：誰でもどの枠でも押せます／「選択解除」で取り消し可能／「{EXCLUDED_ROLE_NAME}」ロールも閲覧可）"
             ),
             color=self.color,
         )
@@ -477,7 +483,7 @@ class TeamSlotSelectView(discord.ui.View):
 
     def _make_slot_callback(self, slot_index: int):
         async def callback(interaction: discord.Interaction):
-            if interaction.user.id not in self.state.allowed_ids:
+            if not self.state.can_access(interaction.user):
                 await interaction.response.send_message(
                     f"⚠️ あなたは **{self.state.team_label}** のメンバーではないため操作できません。",
                     ephemeral=True,
@@ -493,7 +499,7 @@ class TeamSlotSelectView(discord.ui.View):
         return callback
 
     async def _clear_callback(self, interaction: discord.Interaction):
-        if interaction.user.id not in self.state.allowed_ids:
+        if not self.state.can_access(interaction.user):
             await interaction.response.send_message(
                 f"⚠️ あなたは **{self.state.team_label}** のメンバーではないため操作できません。",
                 ephemeral=True,
@@ -521,7 +527,7 @@ class TeamStrategyView(discord.ui.View):
 
     @discord.ui.button(label="🔴 REDチームのキャラ・デッキを見る", style=discord.ButtonStyle.danger)
     async def view_red(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id not in self.red_state.allowed_ids:
+        if not self.red_state.can_access(interaction.user):
             await interaction.response.send_message(
                 "⚠️ あなたは **REDチーム** のメンバーではないため閲覧できません。",
                 ephemeral=True,
@@ -536,7 +542,7 @@ class TeamStrategyView(discord.ui.View):
 
     @discord.ui.button(label="🔵 BLUEチームのキャラ・デッキを見る", style=discord.ButtonStyle.primary)
     async def view_blue(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id not in self.blue_state.allowed_ids:
+        if not self.blue_state.can_access(interaction.user):
             await interaction.response.send_message(
                 "⚠️ あなたは **BLUEチーム** のメンバーではないため閲覧できません。",
                 ephemeral=True,
@@ -598,7 +604,7 @@ def create_team_match_payload(
         title=f"⚔️ ＃コンパス {team_size}on{team_size} チーム分け結果",
         description=(
             f"対象通話: **{vc.name}**（抽選対象: {len(eligible)}人 / 「{EXCLUDED_ROLE_NAME}」除外済み）\n"
-            "下のボタンを押すと、**自分のチームにだけ**候補キャラとURデッキ（＋使う枠を選ぶボタン）が表示されます。"
+            f"下のボタンを押すと、**自分のチーム（および「{EXCLUDED_ROLE_NAME}」）にだけ**候補キャラとURデッキが表示されます。"
         ),
         color=discord.Color.blurple(),
     )
