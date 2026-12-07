@@ -401,7 +401,7 @@ class TeamSessionState:
         }
 
     def can_view(self, user: discord.abc.User) -> bool:
-        """該当チームメンバー、観戦枠、または「サブ垢」ロール所持者であれば閲覧可"""
+        """該当チームメンバー、観戦枠、または「サブ垢」ロール所持者であれば閲覧・更新可"""
         return (
             user.id in self.allowed_ids
             or user.id in self.spectator_ids
@@ -446,7 +446,7 @@ class TeamSessionState:
             title=f"{self.team_label} 候補キャラ＆URデッキ",
             description=(
                 "チームメンバーと相談して、下の **「枠〇を使う」** ボタンで使う枠を選んでください！\n"
-                f"（自由選択：チームメンバー・【{EXCLUDED_ROLE_NAME}】が操作可／観戦も閲覧可）"
+                f"（自由選択：チームメンバー・【{EXCLUDED_ROLE_NAME}】が操作可／観戦も閲覧・更新可）"
             ),
             color=self.color,
         )
@@ -468,7 +468,7 @@ class TeamSessionState:
 
 
 class TeamSlotSelectView(discord.ui.View):
-    """自チーム画面に表示される「枠〇を使う」「選択解除」ボタン群"""
+    """自チーム画面に表示される「枠〇を使う」「選択解除」「更新」ボタン群"""
 
     def __init__(self, state: TeamSessionState):
         super().__init__(timeout=3600)
@@ -490,6 +490,14 @@ class TeamSlotSelectView(discord.ui.View):
         )
         clear_btn.callback = self._clear_callback
         self.add_item(clear_btn)
+
+        refresh_btn = discord.ui.Button(
+            label="更新",
+            style=discord.ButtonStyle.success,
+            row=1,
+        )
+        refresh_btn.callback = self._refresh_callback
+        self.add_item(refresh_btn)
 
     def _make_slot_callback(self, slot_index: int):
         async def callback(interaction: discord.Interaction):
@@ -517,6 +525,19 @@ class TeamSlotSelectView(discord.ui.View):
             return
 
         self.state.clear_pick(interaction.user.id)
+        await interaction.response.edit_message(
+            embed=self.state.build_embed(),
+            view=self,
+        )
+
+    async def _refresh_callback(self, interaction: discord.Interaction):
+        if not self.state.can_view(interaction.user):
+            await interaction.response.send_message(
+                f"⚠️ **{self.state.team_label}** の閲覧対象ではないため更新できません。",
+                ephemeral=True,
+            )
+            return
+
         await interaction.response.edit_message(
             embed=self.state.build_embed(),
             view=self,
